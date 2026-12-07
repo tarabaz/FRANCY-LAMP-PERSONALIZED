@@ -2563,7 +2563,9 @@ $('#submitForm').addEventListener('submit', async (e) => {
     // il progetto completo (.francy): l'admin lo riapre nel configuratore per eventuali modifiche
     try { fd.append('project', await projectBlob(), 'progetto.francy'); } catch (e) { console.warn('progetto non allegato', e); }
     fd.append('meta', JSON.stringify(pkg.summary));
-    fd.append('website', f.website.value); // campo esca anti-spam: deve restare vuoto
+    // campo esca anti-spam: deve restare vuoto. Nome senza senso apposta: "website" veniva riempito dal
+    // completamento automatico del browser e la convalida finiva nel finto "ok" FL-0000 senza creare il progetto
+    fd.append('flc_hp_x7', f.flc_hp_x7.value);
     const r = await fetch(CFG.submitUrl, { method: 'POST', credentials: 'same-origin', headers: CFG.nonce ? { 'X-WP-Nonce': CFG.nonce } : {}, body: fd });
     const raw = await r.text();
     let j = {};
