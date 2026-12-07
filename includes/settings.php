@@ -140,6 +140,7 @@ function flc_features() {
 		'feat_paint'         => array('Colori e contorni', 'Colora a mano (secchiello)', 'Pennello che riempie una zona alla volta.'),
 		'feat_pen'           => array('Colori e contorni', 'Penna per i ritocchi', 'Disegno a mano libera (pupille, riflessi…).'),
 		'feat_clear'         => array('Colori e contorni', 'Svuota i colori', 'Tutto bianco tranne il nero.'),
+		'feat_simple_border' => array('Cornice e scritte', 'Solo bordo nero (senza fascia e scritte)', 'Interruttore e slider 5–30 mm: un bordo nero uniforme e tutto il resto del disco è disegno.'),
 		'feat_band_color'    => array('Cornice e scritte', 'Colore della fascia', ''),
 		'feat_text_color'    => array('Cornice e scritte', 'Colore delle scritte', ''),
 		'feat_texts'         => array('Cornice e scritte', 'Scritte del cliente', 'Spenta: restano quelle predefinite.'),
@@ -345,6 +346,8 @@ function flc_defaults() {
 		'def_bl'       => 'Testo 3',
 		'def_br'       => '',
 		'def_text_size' => 62, // altezza delle scritte, % della fascia
+		'def_simple'   => 0,   // cornice: 0 = fascia con scritte, 1 = solo bordo nero
+		'def_simple_mm' => 5,  // spessore del bordo nero semplice (5–30 mm)
 		'sl_mode'      => 'outline',
 		'sl_colors'    => 10,
 		'sl_line'      => 1.2,
@@ -535,6 +538,8 @@ function flc_sanitize_settings($in) {
 		'def_bl'       => mb_substr(sanitize_text_field($in['def_bl'] ?? ''), 0, 40),
 		'def_br'       => mb_substr(sanitize_text_field($in['def_br'] ?? ''), 0, 40),
 		'def_text_size' => min(85, max(35, (int) ($in['def_text_size'] ?? 62))),
+		'def_simple'   => empty($in['def_simple']) ? 0 : 1,
+		'def_simple_mm' => min(30, max(5, round(((float) str_replace(',', '.', (string) ($in['def_simple_mm'] ?? 5))) * 2) / 2)),
 		'sl_mode'      => ($in['sl_mode'] ?? '') === 'keep' ? 'keep' : 'outline',
 		'sl_colors'    => min(13, max(2, (int) ($in['sl_colors'] ?? $d['sl_colors']))),
 		'sl_line'      => min(2.5, max(0.6, round((float) ($in['sl_line'] ?? $d['sl_line']), 1))),
@@ -1223,6 +1228,9 @@ function flc_settings_page() {
 							<p class="description">Lascia vuoto un testo per non mostrarlo.</p></td></tr>
 						<tr><th>Dimensione delle scritte</th><td><input type="number" min="35" max="85" step="1" name="<?php echo $n('def_text_size'); ?>" value="<?php echo (int) $s['def_text_size']; ?>" style="width:80px"> % dell'altezza della fascia
 							<p class="description">Vale per tutte le scritte (62% ≈ 7,4 mm di lettere su una fascia da 12 mm). Il cliente la cambia con lo slider "Dimensione scritte"; un testo troppo lungo si rimpicciolisce da solo.</p></td></tr>
+						<tr><th>Cornice</th><td><label class="flc-toggle"><input type="checkbox" name="<?php echo $n('def_simple'); ?>" value="1" <?php checked($s['def_simple'], 1); ?>> Parti con "Solo bordo nero" (niente fascia e scritte)</label>
+							<p style="margin-top:8px">Spessore del bordo <input type="number" min="5" max="30" step="0.5" name="<?php echo $n('def_simple_mm'); ?>" value="<?php echo esc_attr($s['def_simple_mm']); ?>" style="width:80px"> mm</p>
+							<p class="description">Con "Solo bordo nero" il disco ha un bordo nero uniforme (5–30 mm, il cliente lo regola con lo slider) e tutto il resto è disegno. Fori laterali e asola restano, con un contorno nero di 4 mm che si fonde col bordo. L'interruttore per il cliente si spegne in Funzioni.</p></td></tr>
 					</table>
 				</div>
 				<details class="flc-card flc-adv">

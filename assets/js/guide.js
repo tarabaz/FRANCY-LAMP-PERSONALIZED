@@ -184,6 +184,8 @@ export const GUIDE = [
   {
     id: 'frame', icon: '⭕', title: '4 · Cornice e scritte',
     html: `
+<h4 data-feat="feat_simple_border">Solo bordo nero</h4>
+<p data-feat="feat_simple_border">Non vuoi la fascia con le scritte? Accendi <strong>Solo bordo nero</strong>: fascia, scritte e linea interna spariscono e resta solo un <strong>bordo nero uniforme</strong> tutto intorno. Con lo slider <strong>Spessore del bordo</strong> scegli quanto è largo, da 5 a 30 mm. Tutto il resto del disco diventa disegno: l'immagine si allarga fino al bordo (ricontrolla l'inquadratura). I fori laterali e l'asola in basso restano, con un piccolo contorno nero; con un bordo sottile l'asola entra un po' nel disegno. In questa modalità le parti «sopra la fascia» non servono e sono nascoste; le grafiche aggiuntive restano dentro il disegno. Spegnendo l'interruttore tornano fascia e scritte com'erano.</p>
 <h4 data-show="overflow">Fai uscire parti del disegno sopra la fascia</h4>
 <div data-show="overflow">
 <p>Come nei tombini veri, alcune parti del disegno (un orecchio, una coda, una pinna) possono uscire dal cerchio e coprire la fascia. Accendi l'interruttore e <strong>tocca sull'anteprima</strong> le parti che devono uscire; tocca di nuovo per toglierle, oppure «Togli tutte».</p>
@@ -298,6 +300,7 @@ export const GUIDE = [
   <dt>Contorni / linee nere</dt><dd>Le linee che separano le zone, come in un fumetto.</dd>
   <dt>Fascia</dt><dd>L'anello intorno al disegno dove stanno le scritte.</dd>
   <dt>Anello nero esterno</dt><dd>Il bordo del disco, sempre nero e sempre sopra a tutto.</dd>
+  <dt>Solo bordo nero</dt><dd>La cornice senza fascia e scritte: un bordo nero regolabile (5–30 mm) e tutto il resto è disegno.</dd>
   <dt>Asola</dt><dd>L'incavo a U in basso che serve a montare il disco.</dd>
   <dt>Template pronto</dt><dd>Un disegno già preparato da noi, da scegliere nella galleria.</dd>
   <dt>Ridisegno IA</dt><dd>La trasformazione di una foto in disegno fatta dall'intelligenza artificiale.</dd>
