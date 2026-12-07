@@ -1,4 +1,4 @@
-import { FRAME, geometry, loadFont, buildFrame } from './frame.js';
+import { FRAME, geometry, loadFont, buildFrame, setFrameStyle, frameStyle, SIMPLE_BORDER } from './frame.js';
 import { Preview3D } from './preview3d.js';
 import { stlFiles, stlReadme, zipAsync } from './export-stl.js';
 import { buildEps } from './export-eps.js';
@@ -20,6 +20,10 @@ const CFG = window.FRANCY_LAMP || {
 // funzioni accese/spente dall'admin (Impostazioni → Funzioni): feature('feat_xxx') === false = non offrirla.
 // Per una funzione nuova: una riga in flc_features() (settings.php) + questo controllo dove serve.
 const feature = (k) => !CFG.features || CFG.features[k] !== false;
+// cornice "bordo semplice" (solo bordo nero regolabile, niente fascia né scritte): vedi frame.js
+const simpleOn = () => frameStyle().simple;
+// "sopra la fascia" vale solo con la fascia
+const ovOn = () => state.overflow && !simpleOn();
 // pagina servita dalla cache (configurazione dell'ospite) ma il visitatore è entrato con un codice d'accesso:
 // chiedo al server la configurazione giusta prima di partire
 if (CFG.access && !CFG.access.account && !CFG.access.admin && /(?:^|;\s*)flc_acc_n=1/.test(document.cookie)) {
@@ -703,6 +707,7 @@ function drawingColors() {
 }
 function colorSet(exclude) {
   const set = new Set([WHITE, BLACK, ...drawingColors()]);
+  if (simpleOn()) return set; // bordo semplice: fascia e scritte non ci sono, i loro colori non contano
   if (exclude !== 'band') set.add(state.bandColor.toLowerCase());
   if (exclude !== 'text') set.add(state.textColor.toLowerCase());
   return set;
@@ -710,7 +715,7 @@ function colorSet(exclude) {
 // Colori che servono oltre a quelli del disegno: bianco base, nero cornice, fascia, scritte
 function frameExtraColors() {
   const drawing = new Set(drawingColors());
-  const need = new Set([WHITE, BLACK, state.bandColor.toLowerCase(), state.textColor.toLowerCase()]);
+  const need = new Set(simpleOn() ? [WHITE, BLACK] : [WHITE, BLACK, state.bandColor.toLowerCase(), state.textColor.toLowerCase()]);
   // prima della conversione: con i contorni automatici il nero è già uno dei colori del disegno
   if (!state.result && state.mode === 'outline') need.delete(BLACK);
   let extra = 0;
@@ -907,6 +912,7 @@ function layerOutline(targets, L, cxp, cyp, w, ow, size) {
 
 // almeno un tratto di penna esce dal cerchio del disegno (verso la fascia)
 function penOutside() {
+  if (simpleOn()) return false; // niente fascia: fuori dal disegno c'è solo il bordo nero
   const r = geometry().rImgArt;
   return state.paints.some((p) => p.pen && (p.pts || []).some(([x, y]) => Math.hypot(x, y) > r - (p.w || 0) / 2));
 }
@@ -919,15 +925,18 @@ function run() {
   // fascia; l'immagine resta inquadrata sul cerchio del disegno
   // disegno pronto elaborato (solo admin): l'immagine copre TUTTO il disco (Ø200) e non si aggiunge la cornice
   const fullDisc = !!state.fullDisc;
+  // bordo semplice: il disegno arriva fino al bordo nero (cerchio più grande, con i morsi di fori e asola)
+  const simple = simpleOn();
   const rArtEff = fullDisc ? g.R : g.rImgArt;
   const layersOn = !fullDisc && state.layers.length > 0;
   // tratti di penna fuori dal cerchio del disegno: il raster arriva fino alla fascia anche senza "sopra la fascia"
-  const ovActive = !fullDisc && (state.overflow || layersOn || penOutside());
+  // (bordo semplice: niente fascia, le grafiche restano dentro l'area del disegno; ov serve solo per la loro sagoma)
+  const ovActive = !fullDisc && (ovOn() || layersOn || penOutside());
   const inner = Math.round(2 * rArtEff * ppmm);
   // stessa scala e margine di pixel interi: il disegno dentro il cerchio resta identico con o senza raster grande
   // (altrimenti mezzo pixel di spostamento cambia la scelta automatica dei colori)
   const pxmm = inner / (2 * rArtEff);
-  const margin = ovActive ? Math.ceil((g.rBandOut + 1 - g.rImgArt) * pxmm) : 0;
+  const margin = ovActive && !simple ? Math.ceil((g.rBandOut + 1 - g.rImgArt) * pxmm) : 0;
   const size = inner + 2 * margin;
   const rRaster = size / (2 * pxmm);
   const shift = (size - inner) / 2;
@@ -993,12 +1002,14 @@ function run() {
   }
   const imageData = ctx.getImageData(0, 0, size, size).data;
   // disco intero: si lavora solo dentro la sagoma vera del disco (fori laterali e asola esclusi)
+  // bordo semplice: solo dentro l'area del disegno (0,2 mm sotto il bordo nero, come il cerchio normale)
   let discMask = null;
-  if (fullDisc) {
+  if (fullDisc || simple) {
     const m = document.createElement('canvas'); m.width = m.height = size;
     const mc = m.getContext('2d');
     mc.setTransform(pxmm, 0, 0, pxmm, size / 2, size / 2);
-    mc.fill(new Path2D(buildFrame(null, {}).outline), 'evenodd');
+    const fr = buildFrame(null, {});
+    mc.fill(new Path2D(simple ? fr.artClip : fr.outline), 'evenodd');
     const md = mc.getImageData(0, 0, size, size).data;
     discMask = new Uint8Array(size * size);
     for (let i = 0; i < discMask.length; i++) discMask[i] = md[i * 4 + 3] > 127 ? 1 : 0;
@@ -1018,17 +1029,17 @@ function run() {
     seed: state.seed,
     centers: state.restoreCenters || null,
     // ciò che decide i colori dell'immagine: se non cambia, il worker riusa gli stessi colori
-    paletteKey: JSON.stringify([fullDisc, state.imgId, state.mode, +$('#colors').value, $('#portrait').checked, state.seed, +$('#smooth').value, adjust, Math.round(state.zoom * 1000), Math.round(state.ox), Math.round(state.oy), ppmm, +$('#line').value, $('#addOutlines').checked]),
+    paletteKey: JSON.stringify([fullDisc, simple && g.border, state.imgId, state.mode, +$('#colors').value, $('#portrait').checked, state.seed, +$('#smooth').value, adjust, Math.round(state.zoom * 1000), Math.round(state.ox), Math.round(state.oy), ppmm, +$('#line').value, $('#addOutlines').checked]),
     scale: (2 * rRaster) / size,
     offset: -rRaster,
     ov: ovActive ? {
       rArt: g.rImgArt * size / (2 * rRaster), rImg: g.rImg * size / (2 * rRaster),
-      rKeep: (g.rBandOut + 0.3) * size / (2 * rRaster),          // l'anello nero esterno ci va sopra
+      rKeep: (simple ? g.rImgArt : g.rBandOut + 0.3) * size / (2 * rRaster), // l'anello nero esterno ci va sopra (bordo semplice: niente esce)
       // U dell'asola: le parti ci entrano 0,5 mm sotto, poi parts() le taglia con la forma esatta del contorno nero
       slotHalf: (FRAME.bottomSlot.diameter / 2 + FRAME.slotBorder - 0.5) * size / (2 * rRaster),
       // centro del semicerchio del contorno dell'asola (stesso calcolo di slotBorderShapes in frame.js)
       slotCy: Math.min(g.R - FRAME.bottomSlot.centerFromBottom, g.rBandIn - 0.5 + FRAME.bottomSlot.diameter / 2 + FRAME.slotBorder) * size / (2 * rRaster),
-      seeds: state.overflow ? state.ovSeeds : [],
+      seeds: ovOn() ? state.ovSeeds : [],
       imgRect: imgRect(inner, shift),
       mask, lock,
     } : null,
@@ -1068,7 +1079,7 @@ worker.onmessage = (e) => {
     state.autoFrozen = { r: result, list: autoColors().slice() }; // da qui in poi le bobine automatiche restano queste
   }
   // le parti sopra la fascia scelte dal cliente restano sue: cambiano solo con i suoi tocchi o "Togli tutte"
-  if (result.keep && result.ovSeeds && state.overflow) state.ovSeeds = result.ovSeeds;
+  if (result.keep && result.ovSeeds && ovOn()) state.ovSeeds = result.ovSeeds;
   state.ovNote = result.ovTooBig ? 'Quella zona è sfondo: riempirebbe tutta la fascia, quindi resta dentro il cerchio.'
     : result.ovNoOut ? 'Quella parte non arriva al bordo del cerchio: allarga un po\' lo zoom o sposta l\'immagine perché sporga.' : '';
   // zone finite sulla stessa bobina: le faccio unire dal worker (niente bordi interni nel disegno)
@@ -1273,7 +1284,9 @@ function renderPalette() {
 function texts() {
   // posizioni dagli slider: sopra il valore è già l'angolo (-180 sinistra … 0 destra);
   // sotto lo slider va da sinistra a destra, l'angolo da 180 (sinistra) a 0 (destra)
-  return { topLeft: $('#tTL').value, topRight: $('#tTR').value, bottomLeft: $('#tBL').value, bottomRight: $('#tBR').value,
+  // bordo semplice: niente scritte (i testi restano nei campi e tornano spegnendolo)
+  const sm = simpleOn();
+  return { topLeft: sm ? '' : $('#tTL').value, topRight: sm ? '' : $('#tTR').value, bottomLeft: sm ? '' : $('#tBL').value, bottomRight: sm ? '' : $('#tBR').value,
     pos: { topLeft: +$('#pTL').value, topRight: +$('#pTR').value, bottomLeft: 180 - +$('#pBL').value, bottomRight: 180 - +$('#pBR').value },
     height: +$('#textSize').value / 100,
     radius: state.fullDisc && !state.template ? +$('#textRadius').value : 0 };
@@ -1437,6 +1450,10 @@ function parts(low = null) {
     };
     pal.forEach((p, i) => { if (!p.black && p.area > 0) put({ id: `disegno-colore-${i + 1}`, color: artColor(i), area: p.area }, i); });
     pal.forEach((p, i) => { if (p.black && p.area > 0) put({ id: 'disegno-nero', color: artColor(i), black: true, area: p.area }, i); });
+  }
+  if (frame.simple) { // bordo semplice: un solo pezzo nero (bordo + contorni di fori e asola), anche sui disegni pronti elaborati
+    art({ id: 'cornice-bordo-nero', d: frame.blackRing, color: BLACK, black: true });
+    return list;
   }
   if (state.fullDisc && !state.template) { // disegno pronto elaborato: la cornice è già nel disegno, si aggiungono solo le scritte
     if (frame.text) art({ id: 'cornice-scritte', d: frame.text, color: txt, black: isNearBlack(txt) });
@@ -2086,7 +2103,7 @@ $('#svgHost').addEventListener('pointercancel', endDrag);
 // ---------------- sopra la fascia: interfaccia ----------------
 if (CFG.overflow) $('#ovBox').hidden = false;
 // "Cornice trasparente": sotto la fascia si vede l'immagine com'è inquadrata, la cornice resta al 22%
-function ovSeeOn() { return state.overflow && $('#ovSee').checked && !state.template && !state.fullDisc && !!state.img; }
+function ovSeeOn() { return ovOn() && $('#ovSee').checked && !state.template && !state.fullDisc && !!state.img; }
 var ovGhost = { key: "", url: "" }; // var: render() può girare prima di questa riga
 function ovGhostUrl() {
   const g = geometry();
@@ -2116,9 +2133,9 @@ function ovSeeSvg(svg) {
 }
 $('#ovSee').addEventListener('change', () => render());
 function updateOvUi() {
-  const n = state.overflow ? state.ovSeeds.length : 0;
+  const n = ovOn() ? state.ovSeeds.length : 0;
   $('#ovPanel').hidden = !state.overflow;
-  root.classList.toggle('ov-pick', state.overflow && !state.template);
+  root.classList.toggle('ov-pick', ovOn() && !state.template);
   $('#ovCount').textContent = n ? `${n} ${n === 1 ? 'parte' : 'parti'} sopra la fascia` : 'Nessuna parte scelta: tocca il disegno';
   $('#ovClear').hidden = !n;
   $('#ovWarn').hidden = !(n && state.ovTextHit) && !state.ovNote;
@@ -2130,6 +2147,29 @@ $('#ovOn').addEventListener('change', () => {
   updateOvUi();
   run();
 });
+// ---------------- bordo semplice ----------------
+// Interruttore "Solo bordo nero" + slider dello spessore (5–30 mm): via fascia, scritte e bordino interno, resta un
+// bordo nero uniforme e tutto il resto del disco è disegno. Cambia l'area del disegno, quindi si riconverte.
+function applySimpleBorder(st = {}, rerun = true) {
+  const cur = frameStyle();
+  const next = setFrameStyle({ simple: st.simple ?? cur.simple, border: st.border ?? cur.border });
+  $('#simpleOn').checked = next.simple;
+  $('#simpleBorder').value = next.border;
+  $('#simpleOut').textContent = mmIt(next.border);
+  $('#simpleRow').hidden = !next.simple;
+  root.classList.toggle('simple-border', next.simple);
+  updateOvUi();
+  if (!rerun) return;
+  updateColorLimit();
+  if (state.img && !state.template) schedule(); else render();
+}
+$('#simpleOn').addEventListener('change', () => {
+  applySimpleBorder({ simple: $('#simpleOn').checked }, false);
+  updateColorLimit();
+  if (state.img && !state.template) run(); else render();
+});
+$('#simpleBorder').addEventListener('input', () => applySimpleBorder({ border: +$('#simpleBorder').value }));
+$('#simpleBorder').min = SIMPLE_BORDER.min; $('#simpleBorder').max = SIMPLE_BORDER.max;
 $('#ovClear').addEventListener('click', () => {
   if (!state.resultOv) return;
   worker.postMessage({ id: ++jobId, ovSeeds: [] });
@@ -2144,7 +2184,7 @@ $('#svgHost').addEventListener('click', (e) => {
   pt.x = e.clientX; pt.y = e.clientY;
   const m = pt.matrixTransform(svg.getScreenCTM().inverse());
   if (state.painting) { if (state.tool === 'pen') return; if (Math.hypot(m.x, m.y) <= geometry().rBandOut) paintAt(Math.round(m.x * 100) / 100, Math.round(m.y * 100) / 100); return; }
-  if (!state.overflow || !state.resultOv) return;
+  if (!ovOn() || !state.resultOv) return;
   if (Math.hypot(m.x, m.y) > geometry().rBandOut) return;
   setStatus('Aggiorno…');
   worker.postMessage({ id: ++jobId, ovToggle: [Math.round(m.x * 100) / 100, Math.round(m.y * 100) / 100] });
@@ -2178,6 +2218,7 @@ document.querySelectorAll('.flc .step-next').forEach((b) => b.addEventListener('
   if (list[i + 1]) openStep(list[i + 1].dataset.step);
 }));
 function bandLabel(hex) { return filamentLabel(hex) || colorNameIt(hex); }
+function mmIt(v) { return String(+(+v).toFixed(1)).replace('.', ',') + ' mm'; }
 function updateSteps() {
   const list = steps();
   const tpl = !!state.template, img = !!state.img, res = !!state.result;
@@ -2187,7 +2228,7 @@ function updateSteps() {
     1: tpl ? ['✓ Disegno pronto: ' + state.template.name, true] : img ? ['✓ Immagine caricata' + ($('#portrait').checked ? ' · volto' : ''), true] : ['Carica una foto o un disegno', false],
     2: tpl ? ['Non serve con un disegno pronto', false] : state.aiImageSrc ? ['✓ Ridisegnata in stile ' + (AI_STYLE_NAMES[aiStyle] || aiStyle), true] : ['Facoltativo: fai ridisegnare la foto', false],
     3: tpl ? ['Già scelti nel disegno pronto', false] : res ? [`✓ ${nColors} colori · ${state.mode === 'keep' ? 'grafica con contorni' : 'foto o disegno'}`, true] : ['Si sistemano dopo il caricamento', false],
-    4: ['Fascia ' + bandLabel(state.bandColor).toLowerCase() + (words.length ? ' · ' + words.join(', ') : ' · senza scritte') + (state.overflow && state.ovSeeds.length && !tpl ? ' · esce dal cerchio' : '') + (state.layers.length && !tpl ? ` · ${state.layers.length} ${state.layers.length === 1 ? 'grafica' : 'grafiche'}` : ''), img || tpl],
+    4: [(simpleOn() && !tpl ? `Bordo nero semplice ${mmIt(frameStyle().border)}` : 'Fascia ' + bandLabel(state.bandColor).toLowerCase() + (words.length ? ' · ' + words.join(', ') : ' · senza scritte')) + (ovOn() && state.ovSeeds.length && !tpl ? ' · esce dal cerchio' : '') + (state.layers.length && !tpl ? ` · ${state.layers.length} ${state.layers.length === 1 ? 'grafica' : 'grafiche'}` : ''), img || tpl],
     5: [state.submitted ? '✓ Inviato' : 'Invia il disco: lo controlliamo noi', !!state.submitted],
   };
   list.forEach((st, i) => {
@@ -2207,11 +2248,14 @@ function updateSteps() {
     if (res) rows.push(['Colori', `${colorSet().size} su ${MAX_FILAMENTS} (cornice compresa)`]);
   }
   if (img || tpl) {
-    rows.push(['Fascia', bandLabel(state.bandColor)]);
-    rows.push(['Scritte', words.length ? words.join(' · ') : 'nessuna']);
+    if (simpleOn() && !tpl) rows.push(['Cornice', `bordo nero semplice ${mmIt(frameStyle().border)}, senza fascia e scritte`]);
+    else {
+      rows.push(['Fascia', bandLabel(state.bandColor)]);
+      rows.push(['Scritte', words.length ? words.join(' · ') : 'nessuna']);
+    }
     if (!tpl && state.layers.length) rows.push(['Grafiche', state.layers.map((x) => x.name).join(', ')]);
     if (!tpl && state.paints.length) rows.push(['Ritocchi a mano', `${state.paints.length}`]);
-    if (!tpl && state.overflow && state.ovSeeds.length) rows.push(['Sopra la fascia', `${state.ovSeeds.length} ${state.ovSeeds.length === 1 ? 'parte' : 'parti'}`]);
+    if (!tpl && ovOn() && state.ovSeeds.length) rows.push(['Sopra la fascia', `${state.ovSeeds.length} ${state.ovSeeds.length === 1 ? 'parte' : 'parti'}`]);
   }
   $('#recap').innerHTML = rows.length ? rows.map(([k, v]) => `<li><span>${escapeAttr(k)}</span><strong>${escapeAttr(v)}</strong></li>`).join('') : '<li class="empty">Carica prima un\'immagine (passo 1).</li>';
 }
@@ -2452,16 +2496,19 @@ async function buildPackage(customer) {
     colori: colors,
     stl: stl.list.map((l) => ({ file: l.file, colore: l.color, filamento: l.filament })),
     scritte: texts(),
-    fascia: state.bandColor, colore_scritte: state.textColor,
+    // tipo di cornice: normale (anello + fascia con scritte + bordino) o bordo nero semplice di N mm
+    cornice: simpleOn() ? { tipo: 'bordo_semplice', bordo_mm: frameStyle().border } : { tipo: 'fascia_scritte' },
+    fascia: simpleOn() ? null : state.bandColor, colore_scritte: simpleOn() ? null : state.textColor,
     lampada: lampSummary(),
     spessori_colori_scuri_sottili: thin ? thin.info : null, // solo per 05_bambu/disco-lampada-scuri-sottili.3mf
     giunture_sfalsate: stag, // solo per 05_bambu/disco-lampada-sfalsato.3mf
-    impostazioni: { modalita: state.mode, ritratto: $('#portrait').checked, colori: +$('#colors').value, luminosita: adjust.b, contrasto: adjust.c, saturazione: adjust.s, disegno_pronto_elaborato: state.fullDisc ? state.fullDisc.name : null, sopra_fascia: state.overflow ? state.ovSeeds.length : 0, grafiche: state.layers.map((x) => ({ id: x.id, nome: x.name, x: x.x, y: x.y, larghezza_mm: x.size, rotazione: x.rot, bordo_mm: x.outline || 0, ricolorabile: !!x.editable })), ia: !!state.aiImageSrc, stile_ia: state.aiImageSrc ? aiStyle : null, sfondo_ia: state.aiImageSrc ? (state.aiBackground || 'originale') : null, fornitore_ia: state.aiProvider || null },
+    impostazioni: { modalita: state.mode, ritratto: $('#portrait').checked, colori: +$('#colors').value, luminosita: adjust.b, contrasto: adjust.c, saturazione: adjust.s, disegno_pronto_elaborato: state.fullDisc ? state.fullDisc.name : null, sopra_fascia: ovOn() ? state.ovSeeds.length : 0, grafiche: state.layers.map((x) => ({ id: x.id, nome: x.name, x: x.x, y: x.y, larghezza_mm: x.size, rotazione: x.rot, bordo_mm: x.outline || 0, ricolorabile: !!x.editable })), ia: !!state.aiImageSrc, stile_ia: state.aiImageSrc ? aiStyle : null, sfondo_ia: state.aiImageSrc ? (state.aiBackground || 'originale') : null, fornitore_ia: state.aiProvider || null },
   };
   const lines = [
     'FrancyStore3D - disco lampada personalizzato', '',
     `Cliente: ${customer.name} <${customer.email}>${customer.phone ? ' tel. ' + customer.phone : ''}`,
     customer.note ? `Note: ${customer.note}` : '', '',
+    ...(simpleOn() ? [`CORNICE: solo bordo nero ${mmIt(frameStyle().border)} (niente fascia, scritte e bordino interno; fori e asola con contorno nero di ${mmIt(FRAME.slotBorder)}). Il bordo è il pezzo "cornice-bordo-nero".`, ''] : []),
     'FILAMENTI DA USARE', ...colors.map((e) => `- ${e.hex}  ${e.filament || '(nessun catalogo)'}  →  ${e.roles.join(', ')}${e.area ? `  (${e.area} mm² nel disegno)` : ''}`), '',
     ...stlReadme({ baseThickness: FRAME.baseThickness, artThickness: FRAME.artThickness }),
     ...stl.list.map((l) => `  ${l.file}  ${l.color}${l.filament ? '  ' + l.filament : ''}`), '',
@@ -2779,6 +2826,8 @@ if (CFG.defaults) {
   }
   if (typeof sl.addOutlines === 'boolean') $('#addOutlines').checked = sl.addOutlines;
   if (sl.mode === 'keep') selectMode('keep');
+  // cornice predefinita: bordo semplice sì/no e spessore (Impostazioni → Disco predefinito)
+  if (d.simple !== undefined && feature('feat_simple_border')) applySimpleBorder({ simple: !!d.simple, border: +d.simpleMm || SIMPLE_BORDER.def }, false);
   const t = d.texts || {};
   for (const [id, k] of [['tTL', 'tl'], ['tTR', 'tr'], ['tBL', 'bl'], ['tBR', 'br']]) if (typeof t[k] === 'string') $('#' + id).value = t[k];
   if (+t.size >= 35 && +t.size <= 85) { $('#textSize').value = +t.size; showTextSize(); }
@@ -2900,6 +2949,7 @@ if (CFG.debug) window.__flc = { state, parts, svgToPolys, tracedToPolys, minusOv
   off('#toolPen', 'feat_pen');
   off('#paintClear', 'feat_clear');
   off('#bandPicker', 'feat_band_color');
+  off('#simpleBox', 'feat_simple_border');
   off('#textPicker', 'feat_text_color');
   off('#lampPickers', 'feat_lamp_colors');
   if (!feature('feat_texts')) { $('.texts').setAttribute('data-feat-off', ''); $('.texts').previousElementSibling.setAttribute('data-feat-off', ''); }
@@ -2948,6 +2998,7 @@ async function projectBlob() {
     P.layers = await Promise.all(state.layers.map(async (L) => ({ id: L.id, name: L.name, image: await srcToDataUrl(L.url), x: L.x, y: L.y, size: L.size, rot: L.rot, outline: L.outline || 0, editable: !!L.editable })));
   }
   P.band = state.bandColor; P.textColor = state.textColor;
+  P.frameStyle = frameStyle(); // bordo semplice sì/no e spessore del bordo
   P.texts = { tl: $('#tTL').value, tr: $('#tTR').value, bl: $('#tBL').value, br: $('#tBR').value, pTL: +$('#pTL').value, pTR: +$('#pTR').value, pBL: +$('#pBL').value, pBR: +$('#pBR').value, size: +$('#textSize').value, radius: +$('#textRadius').value };
   P.lampColors = state.lampColors || {};
   P.lit = state.lit;
@@ -2983,6 +3034,7 @@ async function openProject(file) {
       if (t.radius) { $('#textRadius').value = t.radius; showTextRadius(); }
       if (P.band) state.bandColor = P.band;
       if (P.textColor) state.textColor = P.textColor;
+      applySimpleBorder({ simple: !!(P.frameStyle && P.frameStyle.simple), border: P.frameStyle ? P.frameStyle.border : undefined }, false); // progetti vecchi: cornice normale
       state.lampColors = P.lampColors || {};
       if (typeof renderLampPickers === 'function') renderLampPickers();
       if (preview3d) preview3d.setLampColors(state.lampColors);
@@ -3093,6 +3145,7 @@ const HELP = [
   ['#reseed', 'Altra combinazione', 'Ricalcola la scelta dei colori in un altro modo: utile se due colori importanti sono finiti insieme.', 'after', 'colors'],
   ['#ovBox .switch', 'Sopra la fascia', 'Fai uscire dal cerchio alcune parti del disegno (un orecchio, una coda…) come nei tombini veri: tocca le parti sull\'anteprima.', 'end', 'frame'],
   ['#stkBox .picker-label', 'Grafiche aggiuntive', 'Aggiungi un elemento (es. una Poké Ball) da spostare, ingrandire e ruotare sul disegno.', 'end', 'frame'],
+  ['#simpleBox .switch', 'Solo bordo nero', 'Toglie fascia, scritte e linea interna: resta un bordo nero uniforme (lo slider lo regola da 5 a 30 mm) e tutto il resto del disco è disegno.', 'end', 'frame'],
   ['#bandPicker .picker-label', 'Colore fascia', 'Il colore dell\'anello dove stanno le scritte. Usare un colore già presente nel disegno non aggiunge bobine.', 'end', 'frame'],
   ['#textPicker .picker-label', 'Colore scritte', 'Il colore delle lettere sulla fascia.', 'end', 'frame'],
   ['#textsLabel', 'Scritte', 'Fino a 4 scritte: 2 sopra e 2 sotto. Lo slider sotto ogni scritta la fa scorrere lungo la fascia; lascia vuoto per non metterla.', 'text', 'frame'],
@@ -3268,10 +3321,13 @@ function wikiDiagram() {
   try { inner = (state.template ? templateSvg() : buildSvg(false).svg).replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, ''); } catch (e) { inner = ''; }
   const g = frameGeometry(), R = g.R, d = (r, a) => [r * Math.cos(a * Math.PI / 180), r * Math.sin(a * Math.PI / 180)];
   const notchY = R - FRAME.sideNotch.heightFromBottom;
+  const simple = !!g.simple && !state.template;
   const marks = [
-    [d(R - 1.5, -140), [-160, -88], 'Anello nero esterno', 'end'],
-    [d((g.rBandOut + g.rBandIn) / 2, -38), [160, -88], 'Fascia (scritte)', 'start'],
-    [d((g.rBandIn + g.rImg) / 2, 200), [-160, -20], 'Linea interna', 'end'],
+    ...(simple ? [[d(R - g.border / 2, -140), [-160, -88], `Bordo nero (${mmIt(g.border)})`, 'end']] : [
+      [d(R - 1.5, -140), [-160, -88], 'Anello nero esterno', 'end'],
+      [d((g.rBandOut + g.rBandIn) / 2, -38), [160, -88], 'Fascia (scritte)', 'start'],
+      [d((g.rBandIn + g.rImg) / 2, 200), [-160, -20], 'Linea interna', 'end'],
+    ]),
     [[-25, 30], [-160, 60], 'Disegno', 'end'],
     [[R - 2, notchY], [160, -20], 'Fori laterali', 'start'],
     [[4, R - FRAME.bottomSlot.centerFromBottom], [160, 88], 'Asola di montaggio', 'start'],

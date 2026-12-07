@@ -19,8 +19,27 @@ export const FRAME = {
   artThickness: 0.48,     // motivo colorato sopra la base (totale disco 1 mm)
 };
 
-export function geometry(F = FRAME) {
+// Tipo di cornice. Normale: anello nero + fascia colorata con scritte + bordino interno (quote sopra).
+// Bordo semplice: solo un bordo nero uniforme di `border` mm (5–30) tutto intorno, niente fascia né scritte;
+// il resto del disco è area del disegno. Fori laterali e asola restano, con un contorno nero di slotBorder mm
+// che si fonde col bordo (con bordi sottili entra un po' nel disegno, con bordi larghi sparisce dentro il bordo).
+export const SIMPLE_BORDER = { min: 5, max: 30, def: 5 };
+let style = { simple: false, border: SIMPLE_BORDER.def };
+export function setFrameStyle(st = {}) {
+  const b = Math.round((+st.border || SIMPLE_BORDER.def) * 2) / 2;
+  style = { simple: !!st.simple, border: Math.min(SIMPLE_BORDER.max, Math.max(SIMPLE_BORDER.min, b)) };
+  return style;
+}
+export function frameStyle() { return { ...style }; }
+
+export function geometry(F = FRAME, st = style) {
   const R = F.diameter / 2;
+  if (st.simple) {
+    // niente fascia: i raggi della fascia coincidono con il bordo del disegno (chi li usa come "limite esterno
+    // del disegno" continua a funzionare)
+    const rImg = R - st.border;
+    return { R, rBandOut: rImg, rBandIn: rImg, rImg, rImgArt: rImg + F.overlap, simple: true, border: st.border };
+  }
   const rBandOut = R - F.blackRing;
   const rBandIn = rBandOut - F.band;
   const rImg = rBandIn - F.innerLine;
@@ -45,7 +64,7 @@ function circlePath(r, ccw = false) {
 // Cerchio di raggio r con l'asola in basso (e opzionalmente i fori laterali), senso orario.
 // L'asola è un taglio passante: va tolta da tutte le parti che attraversa.
 function notchedCircle(F, r, withSideNotches) {
-  const { R } = geometry(F);
+  const R = F.diameter / 2;
   const hw = F.bottomSlot.diameter / 2;
   const yC = R - F.bottomSlot.centerFromBottom;          // centro del semicerchio dell'asola
   const yTop = Math.sqrt(r * r - hw * hw);               // dove l'asola incontra questo cerchio
@@ -190,8 +209,87 @@ function slotBorderShapes(F, g) {
   return { band, border };
 }
 
-export function buildFrame(font, texts, F = FRAME) {
-  const g = geometry(F);
+// Bordo semplice: contorno interno del bordo nero (= limite del disegno), senso orario. Cerchio di raggio R - b con
+// tre "morsi" verso il centro: i due fori laterali (cerchio di raggio foro + cw attorno al centro del foro) e l'asola
+// (la sua U allargata di cw). Un morso esiste solo se esce dal bordo nero. Tutto in archi esatti (niente poligoni):
+// SVG, STL e 3MF restano lisci come il resto della cornice.
+function simpleInnerPath(F, b, cw) {
+  const R = F.diameter / 2, rI = R - b;
+  const bites = [];
+  // fori laterali
+  const rn = F.sideNotch.diameter / 2, rho = rn + cw;
+  const yN = R - F.sideNotch.heightFromBottom;
+  const aR = Math.atan2(yN, Math.sqrt(R * R - yN * yN));
+  if (R - rho < rI) {
+    const cosD = (rI * rI + R * R - rho * rho) / (2 * rI * R);
+    const dl = Math.acos(Math.max(-1, Math.min(1, cosD)));
+    for (const a of [aR, Math.PI - aR]) {
+      const [x, y] = pt(rI, a + dl);
+      bites.push({ a0: a - dl, a1: a + dl, d: `A${n(rho)} ${n(rho)} 0 0 0 ${x} ${y}` });
+    }
+  }
+  // asola in basso (centro del semicerchio a yC, semi-larghezza della U allargata W)
+  const hw = F.bottomSlot.diameter / 2, W = hw + cw, yC = R - F.bottomSlot.centerFromBottom;
+  if (yC - W < rI) {
+    const ys = Math.sqrt(Math.max(0, rI * rI - W * W));
+    if (W < rI && ys > yC) {
+      // i lati dritti della U tagliano il cerchio
+      const a0 = Math.atan2(ys, W);
+      bites.push({ a0, a1: Math.PI - a0, d: `L${n(W)} ${n(yC)}A${n(W)} ${n(W)} 0 0 0 0 ${n(yC - W)}A${n(W)} ${n(W)} 0 0 0 ${n(-W)} ${n(yC)}L${n(-W)} ${n(ys)}` });
+    } else {
+      // il cerchio taglia il semicerchio della U
+      const yi = (rI * rI - W * W + yC * yC) / (2 * yC), xi = Math.sqrt(Math.max(0, rI * rI - yi * yi));
+      const a0 = Math.atan2(yi, xi);
+      bites.push({ a0, a1: Math.PI - a0, d: `A${n(W)} ${n(W)} 0 0 0 ${n(-xi)} ${n(yi)}` });
+    }
+  }
+  // giro in senso orario partendo dall'alto (-90°), archi del cerchio spezzati in tratti < 180°
+  const start = -Math.PI / 2;
+  const norm = (a) => { while (a < start) a += 2 * Math.PI; while (a >= start + 2 * Math.PI) a -= 2 * Math.PI; return a; };
+  bites.sort((p, q) => norm(p.a0) - norm(q.a0));
+  const [sx, sy] = pt(rI, start);
+  let d = `M${sx} ${sy}`, cur = start;
+  const arcTo = (to) => {
+    while (to - cur > 1e-9) {
+      const step = Math.min(to - cur, Math.PI / 2);
+      cur += step;
+      const [x, y] = pt(rI, cur);
+      d += `A${n(rI)} ${n(rI)} 0 0 1 ${x} ${y}`;
+    }
+  };
+  for (const bt of bites) {
+    arcTo(norm(bt.a0));
+    d += bt.d; // il morso parte dal punto in cui siamo arrivati sul cerchio
+    cur = norm(bt.a0) + (bt.a1 - bt.a0);
+  }
+  arcTo(start + 2 * Math.PI);
+  return d + 'Z';
+}
+
+// Cornice "bordo semplice": bordo nero uniforme (sagoma del disco meno l'area del disegno, evenodd), niente fascia,
+// scritte né bordino interno. artClip = area del disegno allargata di F.overlap sotto il nero (come rImgArt).
+function buildSimpleFrame(F, st) {
+  const g = geometry(F, st);
+  const outline = notchedCircle(F, g.R, true);
+  const inner = simpleInnerPath(F, st.border, F.slotBorder);
+  return {
+    geometry: g,
+    simple: true,
+    outline,
+    blackRing: outline + inner,
+    band: '',
+    slotBorder: '',
+    text: '',
+    textBoxes: {},
+    innerLine: '',
+    artArea: inner,
+    artClip: simpleInnerPath(F, st.border - F.overlap, F.slotBorder - F.overlap),
+  };
+}
+
+export function buildFrame(font, texts, F = FRAME, st = style) {
+  if (st.simple) return buildSimpleFrame(F, st);
+  const g = geometry(F, st);
   // raggio del centro delle scritte: quello della fascia, oppure scelto a mano (disegni pronti elaborati, la cui fascia
   // disegnata può avere un raggio diverso)
   const rMid = texts.radius > 0 ? texts.radius : (g.rBandOut + g.rBandIn) / 2;

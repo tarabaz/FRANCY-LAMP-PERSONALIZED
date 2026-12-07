@@ -244,6 +244,11 @@ function flc_rest_convalida(WP_REST_Request $req) {
 		);
 	}
 	$texts = array_map('sanitize_text_field', array_slice((array) ($meta['scritte'] ?? array()), 0, 4));
+	// cornice: fascia con scritte (di sempre) oppure solo bordo nero di N mm
+	$frame = array('tipo' => 'fascia_scritte');
+	if (is_array($meta['cornice'] ?? null) && ($meta['cornice']['tipo'] ?? '') === 'bordo_semplice') {
+		$frame = array('tipo' => 'bordo_semplice', 'bordo_mm' => min(30, max(5, (float) ($meta['cornice']['bordo_mm'] ?? 5))));
+	}
 	// disegno pronto scelto dalla galleria (niente personalizzazione)
 	$template = null;
 	if (is_array($meta['template'] ?? null) && !empty($meta['template']['id'])) {
@@ -269,6 +274,7 @@ function flc_rest_convalida(WP_REST_Request $req) {
 	update_post_meta($post_id, '_flc_customer', $customer);
 	update_post_meta($post_id, '_flc_colors', $colors);
 	update_post_meta($post_id, '_flc_texts', $texts);
+	update_post_meta($post_id, '_flc_frame', $frame);
 	// colori dei pezzi della lampada (base, perni, cover…)
 	$lamp = array();
 	foreach ((array) ($meta['lampada'] ?? array()) as $l) {
@@ -301,6 +307,7 @@ function flc_rest_convalida(WP_REST_Request $req) {
 		. ($customer['note'] ? "Note: {$customer['note']}\n" : '')
 		. (($acc_info = get_post_meta($post_id, '_flc_acc_info', true)) ? "Codice d'accesso: {$acc_info['name']} ({$acc_info['code']} · {$acc_info['profile']})\n" : '')
 		. ($template ? "Disegno pronto: {$template['name']} (ID {$template['id']})\n" : '')
+		. ($frame['tipo'] === 'bordo_semplice' && !$template ? 'Cornice: solo bordo nero ' . str_replace('.', ',', (string) $frame['bordo_mm']) . " mm (senza fascia e scritte)\n" : '')
 		. ($colors ? "\nFilamenti:\n" : '');
 	foreach ($colors as $col) {
 		$body .= "- {$col['hex']}  " . ($col['filament'] ?: '(nessun catalogo)') . '  → ' . implode(', ', $col['roles']) . "\n";
@@ -570,7 +577,10 @@ function flc_design_box($post) {
 			<?php if (!empty($tpl['id']) && get_post_type($tpl['id']) === 'flc_template') : ?> – <a href="<?php echo esc_url(get_edit_post_link($tpl['id'])); ?>">apri il disegno</a><?php endif; ?></p>
 		<p class="description">Il cliente ha scelto un disegno della galleria senza modificarlo: usa i tuoi file di quel disegno.</p>
 	<?php endif; ?>
-	<?php if ($texts && !$tpl) : ?><p>Scritte sulla banda: <?php echo esc_html(implode(' · ', $texts)); ?></p><?php endif; ?>
+	<?php $frame = (array) get_post_meta($post->ID, '_flc_frame', true); ?>
+	<?php if (!$tpl && ($frame['tipo'] ?? '') === 'bordo_semplice') : ?>
+		<p style="font-size:14px"><strong>Cornice:</strong> solo bordo nero <?php echo esc_html(str_replace('.', ',', (string) ($frame['bordo_mm'] ?? 5))); ?> mm (senza fascia e scritte)</p>
+	<?php elseif ($texts && !$tpl) : ?><p>Scritte sulla banda: <?php echo esc_html(implode(' · ', $texts)); ?></p><?php endif; ?>
 	<?php $lamp = (array) get_post_meta($post->ID, '_flc_lamp', true); ?>
 	<?php if ($lamp) : ?>
 		<h3>Pezzi della lampada</h3>

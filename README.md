@@ -76,6 +76,20 @@ Il pannello sinistro è una sequenza di **passi a fisarmonica**, uno aperto alla
    Con l'interruttore acceso compare **Cornice trasparente** (acceso di serie): fascia, scritte e linea interna al 22% e
    sotto l'immagine com'è inquadrata, per vedere cosa c'è dietro e toccarlo. Solo a schermo: SVG, STL, 3MF, anteprime
    e 3D restano identici.
+   **Solo bordo nero** (interruttore in cima al passo, si spegne in Funzioni → "Solo bordo nero"): toglie fascia,
+   scritte e bordino interno e lascia un **bordo nero uniforme** regolabile con lo slider **Spessore del bordo**
+   (5–30 mm, a passi di 0,5; predefinito 5). Tutto il resto del disco è disegno: il cerchio del disegno diventa
+   Ø(200 − 2 × bordo) e l'immagine si riconverte su quel cerchio (stessa inquadratura relativa). Fori laterali e asola
+   restano, con un contorno nero di 4 mm (come il contorno dell'asola di sempre) che si fonde col bordo: con bordi sottili
+   entra un po' nel disegno, oltre ~9 mm (fori) e ~21 mm (asola) sparisce dentro il bordo. La geometria è in
+   `frame.js` (`setFrameStyle`, archi esatti come il resto della cornice); il convertitore lavora solo dentro l'area
+   del disegno (maschera `discMask`, 0,2 mm sotto il nero come il cerchio normale), quindi in SVG/STL/3MF il bordo è
+   un pezzo unico nero (`cornice-bordo-nero`) senza sovrapposizioni. "Sopra la fascia" e "Cornice trasparente" non
+   servono e si nascondono; le grafiche aggiuntive restano dentro l'area del disegno. Vale anche in "Elabora questo
+   disegno" (il bordo nero va sopra il disegno a disco intero, che viene tagliato con la sua forma). Finisce nel
+   progetto `.francy` (`frameStyle`), nel riepilogo e in `riepilogo.json` (`cornice: { tipo: "bordo_semplice",
+   bordo_mm }`), nel LEGGIMI, nella mail e nella scheda del progetto in admin. Con l'interruttore spento il disco è
+   identico a prima. Il valore di partenza (acceso/spento e spessore) si sceglie in Impostazioni → Disco predefinito.
 5. **Conferma**: riepilogo (immagine, stile, sfondo, colori, fascia, scritte), modulo di invio e "Scarica l'anteprima".
 
 **Progetto .francy** (💾 Salva e 📂 Apri nella barra in alto): il cliente scarica sul suo computer un file `.francy`

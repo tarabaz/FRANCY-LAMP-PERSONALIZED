@@ -173,6 +173,12 @@
         <button type="button" class="step-head" aria-expanded="false"><span class="step-n">4</span><span class="step-t"><strong>Cornice e scritte</strong><small class="step-sum" id="sum4"></small></span><span class="step-chev" aria-hidden="true"></span></button>
         <div class="step-body">
         <div class="lockable">
+          <div class="simple-box" id="simpleBox">
+            <label class="switch"><input type="checkbox" id="simpleOn"><span class="switch-ui" aria-hidden="true"></span> Solo bordo nero</label>
+            <p class="hint">Niente fascia e scritte: un bordo nero tutto intorno e il disegno arriva fino al bordo.</p>
+            <label class="row" id="simpleRow" hidden>Spessore del bordo <output id="simpleOut">5 mm</output>
+              <input type="range" id="simpleBorder" min="5" max="30" step="0.5" value="5" aria-label="Spessore del bordo nero"></label>
+          </div>
           <div class="ov-box" id="ovBox" hidden>
             <label class="switch"><input type="checkbox" id="ovOn"><span class="switch-ui" aria-hidden="true"></span> Fai uscire parti del disegno sopra la fascia</label>
             <div id="ovPanel" hidden>
@@ -203,7 +209,7 @@
             <div class="text-item"><label>Sotto 2<input id="tBR" placeholder="scrivi qui" value="" maxlength="40"></label>
               <input type="range" class="text-pos" id="pBR" min="0" max="180" step="1" value="125" aria-label="Posizione della scritta Sotto 2"></div>
           </div>
-          <label class="row">Dimensione scritte <output id="textSizeOut">7,4 mm</output>
+          <label class="row" id="textSizeRow">Dimensione scritte <output id="textSizeOut">7,4 mm</output>
             <input type="range" id="textSize" min="35" max="85" step="1" value="62" aria-label="Dimensione di tutte le scritte"></label>
           <label class="row" id="textRadiusRow">Raggio scritte <output id="textRadiusOut">84,8 mm</output>
             <input type="range" id="textRadius" min="55" max="95" step="0.25" value="84.75" aria-label="Raggio del cerchio su cui stanno le scritte"></label>

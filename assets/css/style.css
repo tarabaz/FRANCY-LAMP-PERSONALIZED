@@ -378,6 +378,11 @@ html.flc-page .flc { height: 100%; }
 .flc.full-disc #ovBox, .flc.full-disc #stkBox, .flc.full-disc #bandPicker { display: none !important; }
 /* in elaborazione le scritte restano: si incidono sulla fascia dell'immagine (con il loro raggio regolabile) */
 .flc:not(.full-disc) #textRadiusRow { display: none; }
+/* bordo semplice: niente fascia, scritte e "sopra la fascia" */
+.flc .simple-box { margin-bottom: 12px; }
+.flc .simple-box .row { margin-top: 8px; }
+.flc.simple-border #ovBox, .flc.simple-border #bandPicker, .flc.simple-border #textPicker, .flc.simple-border #textsLabel,
+.flc.simple-border .texts, .flc.simple-border #textSizeRow, .flc.simple-border #textRadiusRow, .flc.simple-border #textWarn { display: none !important; }
 
 /* zoom dell'anteprima 2D */
 .flc #view2d { position: relative; }
