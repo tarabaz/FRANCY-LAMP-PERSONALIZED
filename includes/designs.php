@@ -155,7 +155,9 @@ function flc_rest_convalida(WP_REST_Request $req) {
 	}
 
 	// campo esca: i bot lo riempiono, le persone non lo vedono
-	if (trim((string) $req->get_param('website')) !== '') {
+	// Il vecchio campo "website" non conta più: il completamento automatico del browser lo riempiva e i dischi veri
+	// finivano nel finto "ok" (FL-0000) senza essere registrati. Chi è loggato (admin) non viene mai scartato.
+	if (!is_user_logged_in() && trim((string) $req->get_param('flc_hp_x7')) !== '') {
 		return array('ok' => true, 'code' => 'FL-0000');
 	}
 
